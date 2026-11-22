@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 CNB_REPO = "leemrchang-ci/xiachen-builder"
+MIRROR_URL = f"https://cnb.cool/{CNB_REPO}.git"
 REGISTRY = "ccr.ccs.tencentyun.com"
 
 
@@ -103,16 +104,57 @@ def registry_token(repository, username, password):
     return token
 
 
+def remote_head(env):
+    """Return the CNB main commit, or None when it cannot be read."""
+    try:
+        result = subprocess.run(
+            ["git", "-c", "credential.helper=", "ls-remote", MIRROR_URL, "refs/heads/main"],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    line = result.stdout.strip()
+    return line.split()[0] if line else ""
+
+
 def mirror(sha, token):
+    """Push the commit to the CNB build repository, tolerating its own retries.
+
+    xc-api and xc-admin run as independent workflows in separate concurrency
+    groups, so both mirror the same commit to the same ref at the same time.
+    The loser of that race sees "cannot lock ref ... incorrect old value
+    provided", which is harmless: the commit it wanted on the remote is
+    exactly the one the winner already published.
+    """
     with tempfile.TemporaryDirectory(prefix="cnb-auth-") as directory:
         helper = Path(directory) / "askpass"
         helper.write_text('#!/bin/sh\ncase "$1" in *Username*) printf "%s" cnb;; *) printf "%s" "$CNB_TOKEN";; esac\n')
         helper.chmod(0o700)
         env = dict(os.environ, CNB_TOKEN=token, GIT_ASKPASS=str(helper), GIT_TERMINAL_PROMPT="0")
-        subprocess.run([
-            "git", "-c", "credential.helper=", "push",
-            f"https://cnb.cool/{CNB_REPO}.git", f"{sha}:refs/heads/main",
-        ], env=env, check=True)
+        if remote_head(env) == sha:
+            print(f"CNB mirror already at {sha[:12]}; push not needed", flush=True)
+            return
+        for attempt in range(1, 4):
+            result = subprocess.run([
+                "git", "-c", "credential.helper=", "push",
+                MIRROR_URL, f"{sha}:refs/heads/main",
+            ], env=env, capture_output=True, text=True)
+            if result.returncode == 0:
+                print(f"CNB mirror updated to {sha[:12]}", flush=True)
+                return
+            head = remote_head(env)
+            if head == sha:
+                print(f"CNB mirror already at {sha[:12]}; parallel workflow mirrored it first", flush=True)
+                return
+            if attempt == 3:
+                detail = (result.stderr or result.stdout).strip()[-400:]
+                raise RuntimeError(
+                    f"CNB mirror push failed after 3 attempts "
+                    f"(remote main at {head or 'unknown'}, expected {sha[:12]}): {detail}")
+            print(f"CNB mirror push attempt {attempt} failed; retrying", flush=True)
+            time.sleep(3)
 
 
 def main():
