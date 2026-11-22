@@ -14,7 +14,7 @@ services:
       JWT_SECRET: ${XC_API_JWT_SECRET:?set XC_API_JWT_SECRET}
       SPRING_PROFILES_ACTIVE: prod
       SERVER_ADDRESS: 0.0.0.0
-      JAVA_TOOL_OPTIONS: "-Xmx320m -XX:+UseZGC"
+      JAVA_TOOL_OPTIONS: "-Xmx320m -Xss512k"
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
@@ -31,7 +31,7 @@ services:
       JWT_SECRET: ${XC_ADMIN_JWT_SECRET:?set XC_ADMIN_JWT_SECRET}
       SPRING_PROFILES_ACTIVE: prod
       SERVER_ADDRESS: 0.0.0.0
-      JAVA_TOOL_OPTIONS: "-Xmx256m -XX:+UseZGC"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xss512k"
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
