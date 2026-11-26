@@ -23,9 +23,11 @@ class LocalK8sTests(unittest.TestCase):
             (resources/'application.yml').write_text('server: safe')
             (source/'xc-api/target').mkdir()
             (source/'xc-api/target/stale.jar').write_text('old')
+            (source/'deploy').symlink_to('../deployment-files',target_is_directory=True)
             self.tool.copy_backend_sources(source,target)
             self.assertFalse((target/'xc-api/src/main/resources/application-local.yml').exists())
             self.assertFalse((target/'xc-api/target').exists())
+            self.assertFalse((target/'deploy').is_symlink())
             self.assertEqual('server: safe',(target/'xc-api/src/main/resources/application.yml').read_text())
             self.assertEqual('private: do-not-package',(resources/'application-local.yml').read_text())
 

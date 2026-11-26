@@ -244,7 +244,7 @@ def streamed(args, logfile, env=None):
 def copy_backend_sources(source, destination):
     # Preserve IDE config in the real project; compile only an isolated clean copy.
     shutil.copytree(source,destination,symlinks=True,
-                    ignore=shutil.ignore_patterns('target','application-local.yml','.idea','docs','.env','.env.*'))
+                    ignore=shutil.ignore_patterns('target','application-local.yml','.idea','docs','deploy','.env','.env.*'))
     if any(p.is_symlink() for p in destination.rglob('*')):
         raise ValueError('Backend build copy contains symlinks; inspect before building')
 
