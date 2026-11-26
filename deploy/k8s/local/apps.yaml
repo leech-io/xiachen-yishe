@@ -1,0 +1,261 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: xc-api
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-api
+spec:
+  selector:
+    app: xc-api
+  ports:
+  - name: tcp
+    port: 8081
+    targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xc-api
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: xc-api
+  template:
+    metadata:
+      labels:
+        app: xc-api
+        app.kubernetes.io/part-of: xiachen-local
+    spec:
+      containers:
+      - name: xc-api
+        image: xc-api
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8081
+        envFrom:
+        - configMapRef:
+            name: xc-local-config
+        env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: DB_PASSWORD
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: API_JWT_SECRET
+        - name: WX_MOCK
+          value: 'true'
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 640Mi
+        startupProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8081
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8081
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 8081
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: xc-admin
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-admin
+spec:
+  selector:
+    app: xc-admin
+  ports:
+  - name: tcp
+    port: 8082
+    targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xc-admin
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: xc-admin
+  template:
+    metadata:
+      labels:
+        app: xc-admin
+        app.kubernetes.io/part-of: xiachen-local
+    spec:
+      containers:
+      - name: xc-admin
+        image: xc-admin
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8082
+        envFrom:
+        - configMapRef:
+            name: xc-local-config
+        env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: DB_PASSWORD
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: ADMIN_JWT_SECRET
+        - name: ADMIN_INIT_USERNAME
+          value: admin
+        - name: ADMIN_INIT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: ADMIN_INIT_PASSWORD
+        - name: COS_SECRET_ID
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_SECRET_ID
+        - name: COS_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_SECRET_KEY
+        - name: COS_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_BUCKET
+        - name: COS_REGION
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_REGION
+        - name: COS_PUBLIC_BASE
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_PUBLIC_BASE
+        - name: COS_KEY_PREFIX
+          valueFrom:
+            secretKeyRef:
+              name: xc-local-secrets
+              key: COS_KEY_PREFIX
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 640Mi
+        startupProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8082
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8082
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 8082
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: xc-web
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-web
+spec:
+  selector:
+    app: xc-web
+  ports:
+  - name: tcp
+    port: 80
+    targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xc-web
+  labels:
+    app.kubernetes.io/part-of: xiachen-local
+    app: xc-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: xc-web
+  template:
+    metadata:
+      labels:
+        app: xc-web
+        app.kubernetes.io/part-of: xiachen-local
+    spec:
+      containers:
+      - name: xc-web
+        image: xc-web
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3

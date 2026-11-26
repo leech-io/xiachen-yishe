@@ -1,0 +1,13 @@
+**
+!web/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/**
+!deploy/
+!deploy/k8s/
+!deploy/k8s/local/
+!deploy/k8s/local/nginx.conf
