@@ -70,3 +70,11 @@ API TTL范围1–86400秒，admin token范围1–168小时。修改仅影响后�
 DNSPod 在已有 `xiachen.xyz` 域名内添加主机 `nacos` 的 A 记录，指向生产服务器；不添加新的顶级域名。确认解析生效和 HTTPS 证书签发后才宣布入口可用。仅网关开放 HTTPS，Nacos 8848/9848 不开放到主机公网，应用内部地址和 CI/CD 不变。
 
 只更新片段时先验证，再执行网关 reload。撤销入口时移除该片段再 reload，不删除 Nacos 数据卷。共享网关首次支持扩展目录需重建网关以增加挂载；之后的常规发布应沿用该挂载，退回未支持扩展目录的旧版本会丢失入口，需人工恢复扩展 import 和挂载。
+
+### 重复认证弹窗修复（Nacos 2.5.5）
+
+Nacos 部分页面会将 token JSON 写入 Authorization，覆盖浏览器 Basic 认证，导致重复弹窗。自动化浏览器自动回答认证挑战会掩盖此问题；验收必须统计底层 HTTP 401，并覆盖历史版本、监听查询、服务管理和命名空间页面。
+
+`caddy/prepare-console.py` 仅接受当前 2.5.5 控制台包的固定 SHA256，仅删除那一处 Authorization 赋值，保留 Nacos AccessToken。生成文件存放在服务器 `/home/ubuntu/xiachen-public/extra/assets/nacos-main.js`，root 所有、权限 600，目录 700；网关在同样的 Basic Auth 保护内提供该资源，并设置 no-store。Nacos 容器与应用不修改、不重启。
+
+服务器准备命令：`sudo python3 prepare-console.py /home/ubuntu/xiachen-public/extra/assets/nacos-main.js`（脚本来自本仓库）。升级 Nacos 前必须审核新的包摘要及请求头行为并重新生成资源，不能跳过版本校验。入口密码与 Nacos 密码都不变。上线后浏览器使用 Command+Shift+R 强制刷新以加载修复后的脚本。

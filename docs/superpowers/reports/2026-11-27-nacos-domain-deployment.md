@@ -35,3 +35,5 @@
 ## 回滚
 
 备份位于服务器 `/home/ubuntu/xiachen-public/operations/nacos-domain-20261127`，包含原 Caddyfile/Compose、容器状态。只撤销 Nacos 域名时移除私有 nacos.caddy 并校验/reload，保留 xiachen-apps.caddy。若回滚整个网关挂载版本，恢复旧 Compose 与 current，并验证原六站点；原 SSH 隧道可继续访问 Nacos，不删除任何数据卷。
+
+后续纠正：用户发现重复原生认证弹窗后，底层网络验证发现此前自动化浏览器自动回答 401 challenge，最终成功响应不能证明没有重复认证。已通过固定版本控制台资源兼容修复，保持双层登录；见 2026-11-27-nacos-console-auth-popup.md。

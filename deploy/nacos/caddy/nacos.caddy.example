@@ -12,9 +12,18 @@ nacos.xiachen.xyz {
         }
         @root path /
         redir @root /nacos/ 302
-        reverse_proxy 127.0.0.1:18848 {
-            # The Nacos login uses its own accessToken; never forward edge credentials.
-            header_up -Authorization
+        @console_bundle path /nacos/js/main.js
+        handle @console_bundle {
+            root * /etc/caddy/extra/assets
+            rewrite * /nacos-main.js
+            header Cache-Control "no-store"
+            file_server
+        }
+        handle {
+            reverse_proxy 127.0.0.1:18848 {
+                # Nacos keeps AccessToken; the browser keeps Basic Authorization.
+                header_up -Authorization
+            }
         }
     }
 }
