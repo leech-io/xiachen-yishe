@@ -27,6 +27,8 @@ STATE = HERE / '.state'
 IMAGES = STATE / 'images.json'
 MYSQL = 'mysql:8.4.8'
 REDIS = 'redis:8.4.8-alpine'
+NACOS = 'nacos/nacos-server:v2.5.5'
+NACOS_ENV = HERE / '.env.nacos.local'
 JAVA = '/Users/silent/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home'
 
 
@@ -127,10 +129,11 @@ def validate_existing_database(values, existing):
 
 
 def redact(text):
-    if ENV.exists():
-        for value in read_env().values():
-            if value:
-                text=text.replace(value,'[REDACTED]').replace(base64.b64encode(value.encode()).decode(),'[REDACTED]')
+    for path in (ENV,NACOS_ENV):
+        if path.exists():
+            for value in read_env(path).values():
+                if value:
+                    text=text.replace(value,'[REDACTED]').replace(base64.b64encode(value.encode()).decode(),'[REDACTED]')
     return text
 
 
@@ -249,6 +252,16 @@ def copy_backend_sources(source, destination):
         raise ValueError('Backend build copy contains symlinks; inspect before building')
 
 
+def cache_image(ref,platform,logfile):
+    try:
+        image=json.loads(run(['docker','image','inspect',ref]))[0]
+        if image['Os']+'/'+image['Architecture']==platform:
+            return
+    except (RuntimeError,KeyError,ValueError):
+        pass
+    streamed(['docker','pull','--platform',platform,ref],logfile)
+
+
 def build():
     platform=preflight()
     STATE.mkdir(exist_ok=True)
@@ -274,12 +287,12 @@ def build():
             streamed(['docker','buildx','build','--load','--platform',platform,'--build-arg','MODULE='+module,'-t',refs[module],'-f',str(backend/'Dockerfile'),str(backend)],STATE/(module+'-build.log'))
     print('Building web (isolated Node.js 22 builder)...',flush=True)
     streamed(['docker','buildx','build','--load','--platform',platform,'-t',refs['xc-web'],'-f',str(HERE/'Dockerfile.web'),str(ROOT)],STATE/'web-build.log')
-    for ref in (MYSQL,REDIS):
+    for ref in (MYSQL,REDIS,NACOS):
         print('Caching',ref,flush=True)
-        streamed(['docker','pull','--platform',platform,ref],STATE/(ref.split(':')[0]+'-pull.log'))
-    record={'platform':platform,'tag':tag,'images':refs,'mysql':MYSQL,'redis':REDIS,
+        cache_image(ref,platform,STATE/(ref.split(':')[0].replace('/','-')+'-pull.log'))
+    record={'platform':platform,'tag':tag,'images':refs,'mysql':MYSQL,'redis':REDIS,'nacos':NACOS,
             'source_dirty':bool(run(['git','-C',ROOT,'status','--porcelain']).strip()),'identities':{}}
-    for ref in [*refs.values(),MYSQL,REDIS]:
+    for ref in [*refs.values(),MYSQL,REDIS,NACOS]:
         info=json.loads(run(['docker','image','inspect',ref]))[0]
         record['identities'][ref]={'id':info['Id'],'digests':info.get('RepoDigests',[]),'architecture':info['Architecture']}
     IMAGES.write_text(json.dumps(record,indent=2)+'\n')
@@ -292,18 +305,18 @@ def record():
     return json.loads(IMAGES.read_text())
 
 
-def required_images(rec):
-    return [*rec['images'].values(),rec['mysql'],rec['redis']]
+def required_images(rec, include_nacos=True):
+    return [*rec['images'].values(),rec['mysql'],rec['redis'],*([rec['nacos']] if include_nacos and 'nacos' in rec else [])]
 
 
-def check_images():
+def check_images(include_nacos=True):
     rec=record()
     if node_platform(nodes())!=rec['platform']:
         raise ValueError('Build and node platforms differ')
     for name in node_names():
         check_node_container(name,json.loads(run(['docker','inspect',name]))[0])
         listing=run(['docker','exec',name,'ctr','--namespace','k8s.io','images','list','--quiet'])
-        require_images(required_images(rec),listing)
+        require_images(required_images(rec,include_nacos),listing)
 
 
 def load():
@@ -325,23 +338,58 @@ def load():
     print('All required images verified in node containerd',flush=True)
 
 
-def render():
+def prepare_nacos_credentials():
+    import nacos_config
+    raw=kube('-n',NS,'get','secret','xc-nacos-secrets','--ignore-not-found','-o','json').strip()
+    existing=json.loads(raw) if raw else None
+    pvc=kube('-n',NS,'get','pvc','data-xc-nacos-0','--ignore-not-found').strip()
+    credentials=nacos_config.prepare_credentials(NACOS_ENV,bool(existing or pvc))
+    if existing:
+        saved={key:base64.b64decode(value).decode() for key,value in existing.get('data',{}).items()}
+        if credentials!=saved:
+            raise ValueError('Local Nacos credentials differ from existing Secret; restore the original file before applying any resources')
+    return credentials
+
+
+def render(config_mode="env"):
+    credentials=prepare_nacos_credentials() if config_mode=='nacos' else None
     import yaml
     values=validate_input()  # Validate every deployment, including existing PVC credentials.
     rec=record()
     with tempfile.TemporaryDirectory(prefix='xc-k8s-render-') as tmp:
         path=Path(tmp)
-        for name in ('namespace.yaml','config.yaml','mysql.yaml','redis.yaml','apps.yaml','kustomization.yaml'):
+        for name in ('namespace.yaml','config.yaml','mysql.yaml','redis.yaml','apps.yaml','nacos.yaml','kustomization.yaml'):
             shutil.copy2(HERE/name,path/name)
         shutil.copy2(ENV,path/'.env.local')
         (path/'.env.local').chmod(0o600)
+        if config_mode=='nacos':
+            shutil.copy2(NACOS_ENV,path/'.env.nacos.local')
+            (path/'.env.nacos.local').chmod(0o600)
         config=yaml.safe_load((path/'kustomization.yaml').read_text())
+        if config_mode=='env':
+            config['resources']=[resource for resource in config['resources'] if resource!='nacos.yaml']
+            config['secretGenerator']=[entry for entry in config['secretGenerator'] if entry['name']!='xc-nacos-secrets']
         config['images']=[{'name':name,'newName':ref.rsplit(':',1)[0],'newTag':ref.rsplit(':',1)[1]} for name,ref in {**rec['images'],'mysql':rec['mysql'],'redis':rec['redis']}.items()]
         (path/'kustomization.yaml').write_text(yaml.safe_dump(config))
         docs=list(yaml.safe_load_all(kube('kustomize',str(path))))
         for doc in docs:
             if doc.get('kind')=='Deployment' and doc['metadata']['name'] in ('xc-api','xc-admin'):
                 doc['spec']['template']['metadata'].setdefault('annotations',{})['checksum/local-config']=config_checksum(values)
+        if config_mode=='nacos':
+            for doc in docs:
+                if doc.get('kind')=='Deployment' and doc['metadata']['name'] in ('xc-api','xc-admin'):
+                    container=doc['spec']['template']['spec']['containers'][0]
+                    container.pop('envFrom',None)
+                    container['env']=[e for e in container['env'] if not e['name'].startswith(('DB_','REDIS_','COS_','WX_'))]
+                    container['env'] += [{'name':k,'value':v} for k,v in {
+                        'SPRING_PROFILES_ACTIVE':'k8s-local,nacos','SERVER_ADDRESS':'0.0.0.0',
+                        'SPRING_FLYWAY_LOCATIONS':'classpath:db/migration,classpath:db/demo',
+                        'JAVA_TOOL_OPTIONS':'-Xmx320m -Xss512k','NACOS_SERVER_ADDR':'xc-nacos:8848',
+                        'NACOS_NAMESPACE':'xiachen-local','NACOS_GROUP':'XIACHEN_YISHE',
+                        'NACOS_USERNAME':doc['metadata']['name']}.items()]
+                    key='API_NACOS_PASSWORD' if doc['metadata']['name']=='xc-api' else 'ADMIN_NACOS_PASSWORD'
+                    container['env'].append({'name':'NACOS_PASSWORD','valueFrom':{'secretKeyRef':{'name':'xc-nacos-secrets','key':key}}})
+                    doc['spec']['template']['metadata']['annotations']['checksum/local-config']=config_checksum({'business':values,'nacos':credentials})
         return docs
 
 
@@ -370,19 +418,26 @@ def rollout(kind,name):
     print(kube('-n',NS,'rollout','status',kind+'/'+name,'--timeout=300s').strip(),flush=True)
 
 
-def deploy():
+def deploy(config_mode="nacos"):
     preflight()
-    check_images()
-    docs=render()
+    check_images(include_nacos=config_mode=="nacos")
+    docs=render(config_mode)
     namespace=[d for d in docs if d['kind']=='Namespace']
     apply_objects(namespace)
     for doc in docs:
         apply_objects([doc],dry=True)
     def stage(name):
         if name=='check-images':
-            check_images()
+            check_images(include_nacos=config_mode=='nacos')
         elif name=='config':
             apply_objects([d for d in docs if d['kind'] in ('ConfigMap','Secret','Service')])
+        elif name=='nacos':
+            apply_objects([d for d in docs if d['kind']=='StatefulSet' and d['metadata']['name']=='xc-nacos'])
+            rollout('statefulset','xc-nacos')
+        elif name=='nacos-config':
+            import nacos_config
+            with nacos_config.forwarded() as base:
+                nacos_config.initialize(base,read_env(NACOS_ENV),read_env())
         elif name=='data':
             apply_objects([d for d in docs if d['kind'] in ('StatefulSet','Deployment') and d['metadata']['name'] in ('mysql','redis')])
             rollout('statefulset','mysql'); rollout('deployment','redis')
@@ -390,8 +445,11 @@ def deploy():
             app={'api':'xc-api','admin':'xc-admin','web':'xc-web'}[name]
             apply_objects([d for d in docs if d['kind']=='Deployment' and d['metadata']['name']==app])
             rollout('deployment',app)
-    run_stages(['check-images','config','data','api','admin','web'],stage)
-    print('Deployment complete:',NS,flush=True)
+    stages=['check-images','config','data']
+    if config_mode=='nacos': stages+=['nacos','nacos-config']
+    run_stages(stages+['api','admin','web'],stage)
+    (STATE/'config-mode').write_text(config_mode+'\n')
+    print('Deployment complete:',NS,'mode='+config_mode,flush=True)
 
 
 def request(url, payload=None, token=None):
@@ -409,42 +467,54 @@ def request(url, payload=None, token=None):
 
 
 def verify():
-    preflight(); check_images()
+    preflight(); check_images(include_nacos=deployed_mode()=='nacos')
     for kind,name in [('statefulset','mysql'),('deployment','redis'),('deployment','xc-api'),('deployment','xc-admin'),('deployment','xc-web')]:
         rollout(kind,name)
+    if deployed_mode()=='nacos':
+        rollout('statefulset','xc-nacos')
+        import nacos_config
+        with nacos_config.forwarded() as base:
+            nacos_config.validate(nacos_config.Client(base,'nacos',read_env(NACOS_ENV)['NACOS_ADMIN_PASSWORD']),read_env())
     pvc=kj('-n',NS,'get','pvc','-o','json')
     if not pvc['items'] or any(i['status']['phase']!='Bound' for i in pvc['items']):
         raise ValueError('MySQL PVC is not Bound')
     procs=[]
+    ports=[]
+    for _ in range(2):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0));ports.append(sock.getsockname()[1])
+    web_url='http://127.0.0.1:'+str(ports[0])
+    api_url='http://127.0.0.1:'+str(ports[1])
     try:
-        for port,service,target in [(18080,'xc-web',80),(18081,'xc-api',8081)]:
-            with socket.socket() as sock:
-                sock.bind(('127.0.0.1',port))
+        for port,service,target in [(ports[0],'xc-web',80),(ports[1],'xc-api',8081)]:
             proc=subprocess.Popen(['kubectl','--context',CONTEXT,'-n',NS,'port-forward','--address=127.0.0.1','service/'+service,str(port)+':'+str(target)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             procs.append(proc)
         for attempt in range(50):
             if any(p.poll() is not None for p in procs):
                 raise RuntimeError('Port forward exited; check port conflicts')
             try:
-                request('http://127.0.0.1:18081/actuator/health'); break
+                request(api_url+'/actuator/health'); break
             except OSError:
                 time.sleep(.2)
-        status,body=request('http://127.0.0.1:18081/actuator/health')
+        status,body=request(api_url+'/actuator/health')
         assert status==200 and json.loads(body)['status']=='UP','API health failed'
+        if deployed_mode()=='nacos':
+            status,body=request(api_url+'/actuator/info')
+            assert status==200 and json.loads(body)['config']['mode']=='nacos','Nacos source not active'
         for path in ('/api/v1/home','/api/v1/stores'):
-            status,body=request('http://127.0.0.1:18081'+path)
+            status,body=request(api_url+path)
             assert status==200 and json.loads(body)['code']==0,'Public API failed'
         for path in ('/login','/products'):
-            status,body=request('http://127.0.0.1:18080'+path)
+            status,body=request(web_url+path)
             assert status==200 and b'<div id="root">' in body,'SPA route failed'
-        status,body=request('http://127.0.0.1:18080/api/admin/stores')
+        status,body=request(web_url+'/api/admin/stores')
         assert status==401,'Anonymous admin request must be unauthorized'
-        status,body=request('http://127.0.0.1:18080/api/admin/auth/login',{'username':'admin','password':read_env()['ADMIN_INIT_PASSWORD']})
+        status,body=request(web_url+'/api/admin/auth/login',{'username':'admin','password':read_env()['ADMIN_INIT_PASSWORD']})
         auth=json.loads(body)
         assert status==200 and auth['code']==0,'Admin login failed'
         token=auth['data']['token']
         for path in ('/api/admin/stores','/api/admin/products'):
-            status,body=request('http://127.0.0.1:18080'+path,token=token)
+            status,body=request(web_url+path,token=token)
             assert status==200 and json.loads(body)['code']==0,'Authenticated admin read failed'
         endpoints=kj('-n',NS,'get','endpointslices','-l','kubernetes.io/service-name=xc-web','-o','json')
         assert any(item.get('endpoints') for item in endpoints['items']),'No web endpoints'
@@ -479,9 +549,15 @@ def persistence():
     print('PASS: MySQL data survived Pod recreation; temporary marker removed',flush=True)
 
 
+def deployed_mode():
+    deployment=kj('-n',NS,'get','deployment','xc-api','-o','json')
+    env=deployment['spec']['template']['spec']['containers'][0].get('env',[])
+    return 'nacos' if any(e['name']=='SPRING_PROFILES_ACTIVE' and 'nacos' in e.get('value','').split(',') for e in env) else 'env'
+
+
 def stop():
     preflight()
-    for resource in ('deployment/xc-web','deployment/xc-admin','deployment/xc-api','deployment/redis','statefulset/mysql'):
+    for resource in ('deployment/xc-web','deployment/xc-admin','deployment/xc-api','deployment/redis','statefulset/mysql','statefulset/xc-nacos'):
         kube('-n',NS,'patch',resource,'--type=merge','--field-manager=kubectl','-p','{"spec":{"replicas":0}}')
     print('Stopped workloads; PVC and Secret retained',flush=True)
 
@@ -489,6 +565,7 @@ def stop():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('stage',choices=['preflight','prepare','build','load','deploy','verify','persistence','stop'])
+    parser.add_argument('--config-mode',choices=['nacos','env'],default='nacos')
     parser.add_argument('--cos-env',help='Explicit COS-only env input; all other keys ignored')
     parser.add_argument('--refresh-cos',action='store_true',help='Only update COS fields, preserving database credentials')
     parser.add_argument('--cos-config',default='/Users/silent/Developer/personal/xiachen-yishe/xc/xc-admin/src/main/resources/application-local.yml')
@@ -496,6 +573,8 @@ def main():
     guard_context(os.environ.get('K8S_CONTEXT',CONTEXT))
     if args.stage=='prepare':
         prepare(args.cos_config,args.cos_env,args.refresh_cos)
+    elif args.stage=='deploy':
+        deploy(args.config_mode)
     else:
         globals()[args.stage]()
 

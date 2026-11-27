@@ -1,6 +1,7 @@
 package com.xiachen.yishe.admin.security;
 
 import com.xiachen.yishe.domain.entity.Staff;
+import com.xiachen.yishe.common.config.RuntimePolicyProvider;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -16,18 +17,21 @@ import java.util.Date;
 public class JwtService {
 
     private final SecretKey key;
-    private final long ttlSeconds;
+    private final RuntimePolicyProvider policy;
+
+    public record IssuedToken(String token, long expiresInSeconds) {}
 
     public JwtService(@Value("${jwt.secret:}") String secret,
-                      @Value("${jwt.ttl-hours:8}") long ttlHours) {
+                      RuntimePolicyProvider policy) {
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
             throw new IllegalStateException("jwt.secret 未配置或长度不足 32 字节，拒绝以无鉴权方式启动");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        this.ttlSeconds = ttlHours * 3600;
+        this.policy = policy;
     }
 
-    public String issue(Staff staff) {
+    public IssuedToken issue(Staff staff) {
+        long ttlSeconds = policy.current().adminTokenTtlHours() * 3600;
         Instant now = Instant.now();
         var builder = Jwts.builder()
                 .subject(String.valueOf(staff.getId()))
@@ -40,7 +44,7 @@ public class JwtService {
         if (staff.getStoreId() != null) {
             builder.claim("storeId", staff.getStoreId());
         }
-        return builder.compact();
+        return new IssuedToken(builder.compact(), ttlSeconds);
     }
 
     public StaffPrincipal parse(String token) {
@@ -56,7 +60,4 @@ public class JwtService {
                 storeId);
     }
 
-    public long ttlSeconds() {
-        return ttlSeconds;
-    }
 }

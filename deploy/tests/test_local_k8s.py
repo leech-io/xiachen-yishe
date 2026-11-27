@@ -128,7 +128,7 @@ class LocalK8sTests(unittest.TestCase):
         calls=[]
         with patch.object(self.tool,'preflight'),patch.object(self.tool,'kube',side_effect=lambda *a,**kw:calls.append(a)):
             self.tool.stop()
-        self.assertEqual(5,len(calls))
+        self.assertEqual(6,len(calls))
         self.assertTrue(all('patch' in a and 'delete' not in a for a in calls))
         self.assertTrue(all('--field-manager=kubectl' in a for a in calls))
 

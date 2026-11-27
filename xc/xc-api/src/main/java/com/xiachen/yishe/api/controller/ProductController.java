@@ -3,6 +3,7 @@ package com.xiachen.yishe.api.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.xiachen.yishe.common.cache.CacheKeys;
 import com.xiachen.yishe.common.cache.CacheTtl;
+import com.xiachen.yishe.common.config.RuntimePolicyProvider;
 import com.xiachen.yishe.common.cache.JsonCache;
 import com.xiachen.yishe.common.exception.BizException;
 import com.xiachen.yishe.common.exception.ErrorCode;
@@ -36,14 +37,16 @@ public class ProductController {
     private final TryonService tryonService;
     private final FootprintService footprintService;
     private final JsonCache cache;
+    private final RuntimePolicyProvider policy;
 
     public ProductController(CatalogService catalogService, UserMarkService markService,
-                             TryonService tryonService, FootprintService footprintService, JsonCache cache) {
+                             TryonService tryonService, FootprintService footprintService, JsonCache cache, RuntimePolicyProvider policy) {
         this.catalogService = catalogService;
         this.markService = markService;
         this.tryonService = tryonService;
         this.footprintService = footprintService;
         this.cache = cache;
+        this.policy = policy;
     }
 
     @GetMapping
@@ -77,7 +80,7 @@ public class ProductController {
         int from = Math.min((page - 1) * safeSize, all.size());
         int to = Math.min(from + safeSize, all.size());
         PageResult<ProductCard> result = new PageResult<>(all.subList(from, to), all.size(), page, safeSize);
-        cache.put(key, result, Duration.ofSeconds(CacheTtl.jitter(CacheTtl.LIST)));
+        cache.put(key, result, Duration.ofSeconds(CacheTtl.jitter(policy.current().listTtlSeconds())));
         return ApiResponse.ok(result);
     }
 
@@ -93,7 +96,7 @@ public class ProductController {
             if (view == null) {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
-            cache.put(key, view, Duration.ofSeconds(CacheTtl.jitter(CacheTtl.PRODUCT)));
+            cache.put(key, view, Duration.ofSeconds(CacheTtl.jitter(policy.current().productTtlSeconds())));
         }
         // 缓存里只放匿名视图，登录态的收藏/点赞/清单状态在返回前叠加，避免不同用户互相污染
         Long userId = UserContext.userId();

@@ -47,7 +47,8 @@ public class AuthController {
         }
         staff.setLastLoginAt(LocalDateTime.now());
         staffMapper.updateById(staff);
-        return ApiResponse.ok(new LoginResponse(jwtService.issue(staff), jwtService.ttlSeconds(),
+        var issued = jwtService.issue(staff);
+        return ApiResponse.ok(new LoginResponse(issued.token(), issued.expiresInSeconds(),
                 new LoginResponse.Profile(staff.getId(), staff.getUsername(), staff.getDisplayName(),
                         staff.getRole(), staff.getStoreId())));
     }

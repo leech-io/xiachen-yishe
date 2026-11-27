@@ -1,0 +1,40 @@
+# Opt-in infrastructure; never started by the existing application release workflow.
+name: xiachen-nacos
+services:
+  xc-nacos:
+    image: nacos/nacos-server:v2.5.5
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      MODE: standalone
+      PREFER_HOST_MODE: hostname
+      NACOS_AUTH_ENABLE: 'true'
+      LOGGING_LEVEL_COM_ALIBABA_NACOS_CORE_AUTH: INFO
+      NACOS_AUTH_CACHE_ENABLE: 'false'
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?generate a Nacos signing token}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:?set server identity key}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:?set server identity value}
+      JVM_XMS: 512m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+    ports:
+    - '127.0.0.1:${NACOS_CONSOLE_PORT:-18848}:8848'
+    networks: [data]
+    volumes:
+    - nacos-data:/home/nacos/data
+    tmpfs:
+    - /home/nacos/logs:size=268435456
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:8848/nacos/v1/console/health/readiness']
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+networks:
+  data:
+    external: true
+    name: ${XC_DATA_NETWORK:?set existing shared application data network}
+volumes:
+  nacos-data:

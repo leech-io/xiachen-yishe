@@ -123,8 +123,54 @@ python3 -m unittest discover -s deploy/tests -p 'test_*.py'
 python3 deploy/scripts/check-migrations.py
 ```
 
-新增本地配置位于 deploy/k8s/local，不命中现有生产发布路径。deploy/tests 和文档变更仅触发现有检查；单独变更本目录目前不新增 GitHub Actions 检查。与业务运行代码一起提交时仍会按原规则触发生产发布资格。本次没有修改 GitHub 工作流、生产 Compose、源码或迁移。
+新增本地配置位于 deploy/k8s/local，不命中现有生产发布路径。deploy/tests 和文档变更仅触发现有检查；单独变更本目录目前不新增 GitHub Actions 检查。与业务运行代码一起提交时仍会按原规则触发生产发布资格。Nacos 接入修改了应用源码和新增本地编排；GitHub 工作流、原生产 Compose、生产发布脚本与 Flyway SQL 保持不变。
 
 ## 2026-11-26 工作区迁移
 
-已按用户要求迁回 /Users/silent/Developer/personal/xiachen-yishe，当前分支 chore/local-k8s。原 worktree 不再用于开发。部署脚本、私有 .env.local、镜像版本记录和日志随迁移保留，Python 工具环境在新路径重建。分支改动仍未提交/推送/合并。
+已按用户要求迁回 /Users/silent/Developer/personal/xiachen-yishe，当前分支 chore/local-k8s。原 worktree 不再用于开发。部署脚本、私有 .env.local、镜像版本记录和日志随迁移保留，Python 工具环境在新路径重建。此前本地 K8s 基础版本已在本地提交；本轮 Nacos 改动保持未提交，不推送或合并。
+
+
+## Nacos 配置中心
+
+默认 `deploy.sh` 使用 nacos 模式：先 MySQL/Redis，再 Nacos 与账号/配置校验，之后 API、admin、web。共6个工作负载、2份PVC。`.env.local` 保留原业务输入；新的 `.env.nacos.local` 保存专用凭据，均为600权限且不提交。已存在PVC或Secret时缺凭据会拒绝重新生成。
+
+```bash
+bash deploy/k8s/local/build-images.sh
+bash deploy/k8s/local/load-images.sh
+bash deploy/k8s/local/deploy.sh --config-mode nacos
+bash deploy/k8s/local/verify.sh
+```
+
+API/admin 只注入 Nacos bootstrap、JWT、初始化与环境约束；数据库/Redis/COS/微信启动值来自5份Nacos配置。启动YAML变更需滚动重启；runtime JSON每3秒后台检查，合法更新原子生效，业务请求不访问Nacos。非法值保留上次合法配置，不包含在日志中。冷启动仍要求Nacos实时可用，即使存在SDK磁盘快照也不能离线启动。
+
+控制台仅转发到本机：
+
+```bash
+kubectl --context docker-desktop -n xiachen-local port-forward --address=127.0.0.1 service/xc-nacos 18848:8848
+```
+
+打开 http://localhost:18848/nacos，管理员用户名 `nacos`；密码查看本机 `.env.nacos.local` 的 NACOS_ADMIN_PASSWORD，请勿复制到聊天或Git。应用使用独立只读账号 xc-api/xc-admin。namespace **ID** 为 xiachen-local，Group为 XIACHEN_YISHE。
+
+| Data ID | 用途 |
+| --- | --- |
+| xc-shared.yaml | 数据库与Redis，启动读取 |
+| xc-api.yaml | 本地微信mock，启动读取 |
+| xc-admin.yaml | COS，启动读取 |
+| xc-api-runtime.json | revision + homeTtlSeconds/productTtlSeconds/listTtlSeconds，范围1–86400秒 |
+| xc-admin-runtime.json | revision + adminTokenTtlHours，范围1–168小时 |
+
+revision限定1–64个字母、数字、点、下划线或短横线。修改TTL只影响新缓存写入/新token；不会批量清缓存或改变已签发token。初始化只创建缺失配置，重复部署不覆盖控制台修改；已有配置也会做格式、数据库凭据与本地环境约束校验。
+
+工具发布可先导出600权限文件，再编辑并以导出前内容MD5进行服务端CAS发布；原配置会先备份到私有`.state/nacos-backups/`：
+
+```bash
+# 输出文件必须尚不存在；不要把包含凭据的启动配置导出到共享目录。
+deploy/k8s/local/.venv/bin/python deploy/k8s/local/nacos_config.py export --data-id xc-api-runtime.json --file /private/tmp/xc-api-runtime.json
+# 编辑前先记录MD5，编辑后填写这个旧摘要，不能使用编辑后的摘要。
+md5 -q /private/tmp/xc-api-runtime.json
+deploy/k8s/local/.venv/bin/python deploy/k8s/local/nacos_config.py publish --data-id xc-api-runtime.json --file /private/tmp/xc-api-runtime.json --expected-md5 OLD_MD5
+```
+
+显式回退原环境变量方式：`bash deploy/k8s/local/deploy.sh --config-mode env`；恢复：`--config-mode nacos`。两种方式均保留现有数据库、JWT和Nacos凭据，不删PVC。`stop.sh` 停6个工作负载并保留两PVC，`deploy.sh`恢复。
+
+完整故障实验：`.venv/bin/python verify-nacos.py`（在本目录运行）会临时改动runtime配置、重建/短暂停止本地Nacos、验证带磁盘快照的冷启动失败，最后恢复原runtime配置并启动Nacos。业务可能短暂受实验影响，不在生产执行。实际证据见项目验收报告。

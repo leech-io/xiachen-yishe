@@ -1,0 +1,62 @@
+# Local disposable test only. No production network, credentials, or fixed container names.
+services:
+  mysql:
+    image: mysql:8.4.8
+    environment:
+      MYSQL_ROOT_PASSWORD: ci-db-only
+      MYSQL_DATABASE: xiachen_ci
+    ports: ['127.0.0.1:23316:3306']
+    mem_limit: 512m
+    healthcheck:
+      test: ['CMD-SHELL','MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql -u root -e "SELECT 1"']
+      interval: 3s
+      retries: 50
+    volumes: [mysql-data:/var/lib/mysql]
+  redis:
+    image: redis:8.4.8-alpine
+    mem_limit: 128m
+    ports: ['127.0.0.1:26386:6379']
+  xc-nacos:
+    image: nacos/nacos-server:v2.5.5
+    mem_limit: 1g
+    env_file: [.state/smoke.env]
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: 'true'
+      LOGGING_LEVEL_COM_ALIBABA_NACOS_CORE_AUTH: INFO
+      NACOS_AUTH_CACHE_ENABLE: 'false'
+      JVM_XMS: 512m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+    ports: ['127.0.0.1:28848:8848']
+    volumes: [nacos-data:/home/nacos/data]
+    tmpfs: ['/home/nacos/logs:size=268435456']
+  xc-api:
+    image: ${XC_API_IMAGE:?build local application images first}
+    mem_limit: 640m
+    env_file: [.state/smoke.env]
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_PROFILES_INCLUDE: ${SMOKE_INCLUDE:-}
+      NACOS_USERNAME: xc-api
+      NACOS_PASSWORD: ${SMOKE_API_PASSWORD:-unused}
+      JWT_SECRET: ci-api-signing-secret-at-least-32-bytes
+      SERVER_ADDRESS: 0.0.0.0
+      JAVA_TOOL_OPTIONS: '-Xmx320m -Xss512k'
+    ports: ['127.0.0.1:28091:8081']
+  xc-admin:
+    image: ${XC_ADMIN_IMAGE:?build local application images first}
+    mem_limit: 512m
+    env_file: [.state/smoke.env]
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_PROFILES_INCLUDE: ${SMOKE_INCLUDE:-}
+      NACOS_USERNAME: xc-admin
+      NACOS_PASSWORD: ${SMOKE_ADMIN_PASSWORD:-unused}
+      JWT_SECRET: ci-admin-signing-secret-at-least-32-bytes
+      SERVER_ADDRESS: 0.0.0.0
+      JAVA_TOOL_OPTIONS: '-Xmx256m -Xss512k'
+    ports: ['127.0.0.1:28092:8082']
+volumes:
+  mysql-data:
+  nacos-data:

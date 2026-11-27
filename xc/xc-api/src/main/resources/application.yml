@@ -2,6 +2,9 @@ server:
   port: 8081
 
 spring:
+  nacos:
+    config:
+      enabled: false
   application:
     name: xc-api
   profiles:

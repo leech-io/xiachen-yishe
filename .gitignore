@@ -29,3 +29,6 @@ uploads/
 
 # Qoder CLI 本机权限规则（机器本地，不共享）
 .qoder/settings.local.json
+
+# Local Nacos verification state (credentials / config backups)
+deploy/nacos/.state/

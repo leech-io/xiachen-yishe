@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: xc-nacos
+spec:
+  selector:
+    app: xc-nacos
+  ports:
+  - name: http
+    port: 8848
+    targetPort: 8848
+  - name: grpc
+    port: 9848
+    targetPort: 9848
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: xc-nacos
+spec:
+  replicas: 1
+  serviceName: xc-nacos
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: xc-nacos
+  template:
+    metadata:
+      labels:
+        app: xc-nacos
+        app.kubernetes.io/part-of: xiachen-local
+    spec:
+      containers:
+      - name: xc-nacos
+        image: nacos/nacos-server:v2.5.5
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8848
+        - containerPort: 9848
+        env:
+        - name: MODE
+          value: standalone
+        - name: PREFER_HOST_MODE
+          value: hostname
+        - name: LOGGING_LEVEL_COM_ALIBABA_NACOS_CORE_AUTH
+          value: INFO
+        - name: NACOS_AUTH_ENABLE
+          value: 'true'
+        - name: NACOS_AUTH_TOKEN_EXPIRE_SECONDS
+          value: '18000'
+        - name: JVM_XMS
+          value: 512m
+        - name: JVM_XMX
+          value: 512m
+        - name: JVM_XMN
+          value: 128m
+        - name: NACOS_AUTH_CACHE_ENABLE
+          value: 'false'
+        - name: NACOS_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: xc-nacos-secrets
+              key: NACOS_AUTH_TOKEN
+        - name: NACOS_AUTH_IDENTITY_KEY
+          valueFrom:
+            secretKeyRef:
+              name: xc-nacos-secrets
+              key: NACOS_AUTH_IDENTITY_KEY
+        - name: NACOS_AUTH_IDENTITY_VALUE
+          valueFrom:
+            secretKeyRef:
+              name: xc-nacos-secrets
+              key: NACOS_AUTH_IDENTITY_VALUE
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        volumeMounts:
+        - name: data
+          mountPath: /home/nacos/data
+        - name: logs
+          mountPath: /home/nacos/logs
+        startupProbe:
+          httpGet:
+            path: /nacos/v1/console/health/readiness
+            port: 8848
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /nacos/v1/console/health/readiness
+            port: 8848
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /nacos/v1/console/health/liveness
+            port: 8848
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+      volumes:
+      - name: logs
+        emptyDir:
+          sizeLimit: 256Mi
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 2Gi

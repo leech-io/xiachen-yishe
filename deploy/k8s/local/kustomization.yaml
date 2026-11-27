@@ -7,9 +7,13 @@ resources:
 - mysql.yaml
 - redis.yaml
 - apps.yaml
+- nacos.yaml
 secretGenerator:
 - name: xc-local-secrets
   envs:
   - .env.local
+- name: xc-nacos-secrets
+  envs:
+  - .env.nacos.local
 generatorOptions:
   disableNameSuffixHash: true

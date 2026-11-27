@@ -1,0 +1,6 @@
+wechat:
+  mock: true
+  apps:
+  - appid: local-xiachen
+    secret: ''
+    label: xiachen

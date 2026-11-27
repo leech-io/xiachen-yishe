@@ -1,0 +1,23 @@
+# Explicit opt-in only. Startup configuration changes require an application restart.
+spring:
+  nacos:
+    config:
+      enabled: true
+      server-addr: ${NACOS_SERVER_ADDR}
+      namespace: ${NACOS_NAMESPACE}
+      group: ${NACOS_GROUP}
+      username: ${XC_ADMIN_NACOS_USERNAME:${NACOS_USERNAME:xc-admin}}
+      password: ${XC_ADMIN_NACOS_PASSWORD:${NACOS_PASSWORD:}}
+      refresh-enabled: false
+  config:
+    import:
+      - "nacos:xc-shared.yaml?refreshEnabled=false&preference=remote"
+      - "nacos:xc-admin.yaml?refreshEnabled=false&preference=remote"
+logging:
+  level:
+    com.alibaba.cloud.nacos: WARN
+    com.alibaba.nacos: WARN
+management:
+  health:
+    nacosConfig:
+      enabled: false

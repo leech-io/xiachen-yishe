@@ -3,6 +3,7 @@ package com.xiachen.yishe.api.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.xiachen.yishe.common.cache.CacheKeys;
 import com.xiachen.yishe.common.cache.CacheTtl;
+import com.xiachen.yishe.common.config.RuntimePolicyProvider;
 import com.xiachen.yishe.common.cache.JsonCache;
 import com.xiachen.yishe.common.web.ApiResponse;
 import com.xiachen.yishe.domain.service.CatalogService;
@@ -20,10 +21,12 @@ public class HomeController {
 
     private final CatalogService catalogService;
     private final JsonCache cache;
+    private final RuntimePolicyProvider policy;
 
-    public HomeController(CatalogService catalogService, JsonCache cache) {
+    public HomeController(CatalogService catalogService, JsonCache cache, RuntimePolicyProvider policy) {
         this.catalogService = catalogService;
         this.cache = cache;
+        this.policy = policy;
     }
 
     @GetMapping
@@ -36,7 +39,7 @@ public class HomeController {
             return ApiResponse.ok(cached);
         }
         HomeView view = catalogService.home(effectiveStoreId);
-        cache.put(key, view, Duration.ofSeconds(CacheTtl.jitter(CacheTtl.HOME)));
+        cache.put(key, view, Duration.ofSeconds(CacheTtl.jitter(policy.current().homeTtlSeconds())));
         return ApiResponse.ok(view);
     }
 }

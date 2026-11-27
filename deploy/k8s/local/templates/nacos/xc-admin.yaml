@@ -1,0 +1,9 @@
+xc:
+  upload:
+    cos:
+      secret-id: REPLACE
+      secret-key: REPLACE
+      region: ap-guangzhou
+      bucket: REPLACE
+      public-base: https://img.example.com
+      key-prefix: dev/k8s-lab
