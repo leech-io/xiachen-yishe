@@ -1,0 +1,20 @@
+# Render __CONSOLE_BCRYPT_HASH__ on the server; never commit a real hash.
+nacos.xiachen.xyz {
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Strict-Transport-Security "max-age=86400"
+    }
+    # route preserves auth-before-redirect order, including the root path.
+    route {
+        basic_auth bcrypt "Nacos console gateway" {
+            nacos-console __CONSOLE_BCRYPT_HASH__
+        }
+        @root path /
+        redir @root /nacos/ 302
+        reverse_proxy 127.0.0.1:18848 {
+            # The Nacos login uses its own accessToken; never forward edge credentials.
+            header_up -Authorization
+        }
+    }
+}

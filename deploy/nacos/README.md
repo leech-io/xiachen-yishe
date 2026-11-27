@@ -60,3 +60,13 @@ runtime JSON全量校验后原子替换，revision只允许1–64个字母、数
 API TTL范围1–86400秒，admin token范围1–168小时。修改仅影响后续缓存写入/签发；已有缓存与token不变。运行中Nacos失联保留上次合法值，恢复后继续检查；新实例启动仍要求远端实时可用，不能依赖SDK快照兜底。
 
 生产Nacos控制台默认loopback18848→8848；应用容器直接用内部8848+9848，不需要暴露gRPC到主机。若IDE通过18848运行SDK，需要同时转发19848→9848，因为客户端使用主端口+1000。
+
+## 云端固定域名入口
+
+已于 2026-11-27 启用入口 `https://nacos.xiachen.xyz/nacos/`，通过共享 Caddy 的持久化扩展目录代理服务器 `127.0.0.1:18848`。源模板位于 `caddy/nacos.caddy.example`，真实片段在服务器 `/home/ubuntu/xiachen-public/extra/nacos.caddy`，不纳入 Git。既有 SSH 隧道仍可使用。
+
+浏览器先使用独立入口账号 `nacos-console`，然后使用 Nacos 管理员账号 `nacos` 登录，选择 `xiachen-prod`。入口密码保存在服务器 `/home/ubuntu/xiachen-yishe/deploy/nacos/.console-access.env` 的 `NACOS_CONSOLE_PASSWORD`；Nacos 密码仍是 `.env` 的 `NACOS_ADMIN_PASSWORD`，两者不同。文件权限 600，不输出到聊天或提交。
+
+DNSPod 在已有 `xiachen.xyz` 域名内添加主机 `nacos` 的 A 记录，指向生产服务器；不添加新的顶级域名。确认解析生效和 HTTPS 证书签发后才宣布入口可用。仅网关开放 HTTPS，Nacos 8848/9848 不开放到主机公网，应用内部地址和 CI/CD 不变。
+
+只更新片段时先验证，再执行网关 reload。撤销入口时移除该片段再 reload，不删除 Nacos 数据卷。共享网关首次支持扩展目录需重建网关以增加挂载；之后的常规发布应沿用该挂载，退回未支持扩展目录的旧版本会丢失入口，需人工恢复扩展 import 和挂载。
