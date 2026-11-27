@@ -44,4 +44,4 @@ Files: 夏晨 deploy/nacos/caddy/nacos.caddy.example、deploy/nacos/README.md；
 - [x] 在夏晨项目写脱敏验收记录，说明访问地址、两组账号用途及密码文件位置。
 - [x] 按用户明确授权的仓库和分支范围提交/推送；未授权部分只保留本地修改并汇报，不自动合并其他项目。
 
-验收结果：详见 ../reports/2026-11-27-nacos-domain-deployment.md。源码仅保存在两个原仓库的 chore/nacos-domain 本地分支，不自动推送或合并 resume-do；下一次远程共享网关发布前须先纳入扩展机制，否则旧发布流程仍可能丢失扩展入口。
+验收结果：详见 ../reports/2026-11-27-nacos-domain-deployment.md。用户追加授权后，两个原仓库 chore/nacos-domain 已合并各自 main 并推送，实际共享网关 CI/CD 已重新发布并保留入口；此前不自动推送限制由此次明确授权替代。
