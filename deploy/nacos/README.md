@@ -8,7 +8,21 @@
 
 本目录的 docker-compose.yml 只部署独立的 Nacos，不替代生产应用 Compose。它加入既有外部数据网络；容器内应用连接 xc-nacos:8848，SDK 使用 xc-nacos:9848。主机管理端口仅绑定 loopback。
 
-## 后续线上启用顺序（本次不执行）
+## 2026-11-27 生产部署状态
+
+已将 `chore/local-k8s` 合并并推送到 main（应用源码 `580b61a`），原 API/后台 CI/CD 均发布成功。随后单独部署云端 Nacos，并显式启用两个服务的 Nacos 模式；后续原 CI/CD 继续发布应用镜像，保留服务器 `.env` 中的 Nacos bootstrap，不负责自动创建 Nacos。
+
+云端 namespace 为 `xiachen-prod`，本地仍为 `xiachen-local`。生产部署验收记录见 `../../docs/superpowers/reports/2026-11-27-production-nacos-deployment.md`。
+
+在已配置 SSH 别名的 Mac 上访问云端控制台：
+
+```sh
+ssh -N -L 28848:127.0.0.1:18848 xiachen
+```
+
+保持隧道运行，打开 `http://localhost:28848/nacos`，选择 `xiachen-prod`。管理员账号为 `nacos`，独立密码保存在服务器 `/home/ubuntu/xiachen-yishe/deploy/nacos/.env` 的 `NACOS_ADMIN_PASSWORD`，不提交、不公开。此端口与本地 K8s 控制台 18848 区分。
+
+## 线上启用顺序
 
 1. 备份原 .env、镜像摘要和数据库，另行建立独立的 Nacos 实例与数据备份。
 2. 在本目录复制 .env.example 为 .env，生成独立的签名 token、server identity 与管理员密码。token 使用至少 32 个随机字节的 Base64；文件权限 600，不提交。
